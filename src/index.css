@@ -1,0 +1,284 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Tomato Red Primary Brand Accent */
+  --color-tomato-50: #fff3f0;
+  --color-tomato-100: #ffe3dc;
+  --color-tomato-200: #ffc5b8;
+  --color-tomato-400: #f2644f;
+  --color-tomato-500: #e8452e;
+  --color-tomato-600: #d93822;
+  --color-tomato-700: #b82b19;
+  --color-tomato-800: #962415;
+
+  /* Warm #EEE5D4 Cream & Espresso Brown Palette (Light Mode) */
+  --color-cream-bg: #EEE5D4;
+  --color-cream-surface: #e4d7c1;
+  --color-brown-card: #d9c5aa;
+  --color-brown-deep: #2a1c13;
+  --color-brown-mid: #5e4637;
+  --color-brown-border: #bfa78b;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    letter-spacing: -0.014em;
+    scroll-behavior: smooth;
+    transition: background-color 280ms cubic-bezier(0.16, 1, 0.3, 1),
+      color 280ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  /* Light Mode: Warm #EEE5D4 Canvas + Espresso Ink */
+  body {
+    background-color: #EEE5D4;
+    color: #241710;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 15% -5%, rgba(224, 64, 42, 0.08), transparent 60%),
+      radial-gradient(ellipse 65% 45% at 88% 10%, rgba(120, 79, 46, 0.14), transparent 55%),
+      radial-gradient(ellipse 55% 45% at 50% 100%, rgba(105, 68, 38, 0.09), transparent 60%);
+    background-attachment: fixed;
+  }
+
+  /* Dark Mode: True Deep Black Canvas + Subtle Warm Glass Ambient Glow */
+  .dark body,
+  html.dark body {
+    background-color: #050505;
+    color: #f5f5f4;
+    background-image:
+      radial-gradient(ellipse 75% 45% at 15% -10%, rgba(232, 69, 46, 0.14), transparent 58%),
+      radial-gradient(ellipse 55% 40% at 90% 15%, rgba(255, 255, 255, 0.045), transparent 55%),
+      radial-gradient(ellipse 60% 45% at 50% 105%, rgba(232, 69, 46, 0.06), transparent 60%);
+    background-attachment: fixed;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Reusable Curved Glass Surfaces */
+.glass-card {
+  border-radius: 1.25rem;
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  background: linear-gradient(155deg, rgba(224, 206, 183, 0.78), rgba(210, 188, 162, 0.68));
+  border: 1px solid rgba(122, 86, 56, 0.30);
+  box-shadow:
+    0 12px 32px -12px rgba(42, 28, 19, 0.16),
+    inset 0 1px 0 rgba(255, 250, 240, 0.58);
+  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 240ms ease,
+    background 240ms ease;
+}
+
+.dark .glass-card {
+  background: linear-gradient(155deg, rgba(26, 26, 26, 0.74), rgba(14, 14, 14, 0.68));
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow:
+    0 18px 40px -16px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.glass-card-hover:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 20px 42px -14px rgba(42, 28, 19, 0.20),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  border-color: rgba(232, 69, 46, 0.35);
+}
+
+.dark .glass-card-hover:hover {
+  box-shadow:
+    0 24px 48px -16px rgba(0, 0, 0, 0.95),
+    0 0 0 1px rgba(232, 69, 46, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  border-color: rgba(232, 69, 46, 0.42);
+}
+
+.glass-panel {
+  backdrop-filter: blur(26px) saturate(150%);
+  -webkit-backdrop-filter: blur(26px) saturate(150%);
+  background: rgba(230, 215, 193, 0.88);
+  border-color: rgba(122, 86, 56, 0.26);
+}
+
+.dark .glass-panel {
+  background: rgba(10, 10, 10, 0.84);
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+.glass-control {
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  background: rgba(248, 242, 231, 0.78);
+  border: 1px solid rgba(122, 86, 56, 0.28);
+  color: #241710;
+  transition: all 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dark .glass-control {
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #f5f5f4;
+}
+
+.glass-control:focus {
+  border-color: #e8452e;
+  box-shadow: 0 0 0 3px rgba(232, 69, 46, 0.20);
+}
+
+.glass-dropdown {
+  backdrop-filter: blur(28px) saturate(160%);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  background: rgba(242, 234, 218, 0.96);
+  border: 1px solid rgba(122, 86, 56, 0.34);
+  box-shadow: 0 22px 48px -12px rgba(42, 28, 19, 0.28);
+}
+
+.dark .glass-dropdown {
+  background: rgba(18, 18, 18, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 24px 54px -12px rgba(0, 0, 0, 0.92);
+}
+
+/* Smooth Animations */
+@keyframes miseFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes miseSlideInRight {
+  from {
+    opacity: 0;
+    transform: translateX(36px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes misePopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: miseFadeUp 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-slide-right {
+  animation: miseSlideInRight 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-pop-in {
+  animation: misePopIn 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes miseRollInUp {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes miseRollInDown {
+  from {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes miseCartPop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.16);
+  }
+  70% {
+    transform: scale(0.95);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-roll-in-up {
+  animation: miseRollInUp 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-roll-in-down {
+  animation: miseRollInDown 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-cart-pop {
+  animation: miseCartPop 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Refined dark scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 90, 65, 0.3);
+  border-radius: 999px;
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up,
+  .animate-slide-right,
+  .animate-pop-in,
+  .animate-roll-in-up,
+  .animate-roll-in-down,
+  .animate-cart-pop,
+  .glass-card,
+  .glass-card-hover {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: white !important;
+    color: black !important;
+  }
+}
