@@ -1,0 +1,6 @@
+{
+  "name": "Mise — Restaurant Management Platform",
+  "description": "Multi-restaurant management SaaS with AI menu scanning, QR table sessions, live kitchen display, GST billing, WhatsApp invoicing, inventory, attendance, and analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

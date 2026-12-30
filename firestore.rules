@@ -1,0 +1,348 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isRestaurantOwner(restaurantId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/restaurants/$(restaurantId))
+        && get(/databases/$(database)/documents/restaurants/$(restaurantId)).data.ownerId == request.auth.uid;
+    }
+
+    function isMember(restaurantId) {
+      return isSignedIn() && (
+        isRestaurantOwner(restaurantId) ||
+        (exists(/databases/$(database)/documents/restaurants/$(restaurantId)/members/$(request.auth.uid))
+          && get(/databases/$(database)/documents/restaurants/$(restaurantId)/members/$(request.auth.uid)).data.isActive == true)
+      );
+    }
+
+    function hasRole(restaurantId, roles) {
+      return isSignedIn() && (
+        isRestaurantOwner(restaurantId) ||
+        (exists(/databases/$(database)/documents/restaurants/$(restaurantId)/members/$(request.auth.uid))
+          && get(/databases/$(database)/documents/restaurants/$(restaurantId)/members/$(request.auth.uid)).data.isActive == true
+          && get(/databases/$(database)/documents/restaurants/$(restaurantId)/members/$(request.auth.uid)).data.role in roles)
+      );
+    }
+
+    function isValidRole(role) {
+      return role in ['owner', 'manager', 'waiter', 'cashier', 'kitchen'];
+    }
+
+    function isStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // Health check document (read-only)
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // User Profiles
+    match /users/{userId} {
+      allow get: if isSignedIn() && userId == request.auth.uid;
+      allow list: if false;
+      allow create: if isVerified() && isValidId(userId) && userId == request.auth.uid
+        && incoming().uid == request.auth.uid
+        && isStr(incoming().displayName, 120)
+        && isValidRole(incoming().role)
+        && isValidId(incoming().restaurantId)
+        && incoming().isActive is bool
+        && (
+          incoming().role == 'owner' && isRestaurantOwner(incoming().restaurantId)
+          || exists(/databases/$(database)/documents/restaurants/$(incoming().restaurantId)/members/$(request.auth.uid))
+        );
+      allow update: if isVerified() && isValidId(userId) && userId == request.auth.uid
+        && incoming().uid == existing().uid
+        && incoming().restaurantId == existing().restaurantId
+        && incoming().role == existing().role
+        && isStr(incoming().displayName, 120)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if false;
+
+      // Isolated PII subcollection
+      match /private/{docId} {
+        allow get, create, update: if isVerified() && userId == request.auth.uid
+          && isValidId(docId)
+          && isOptStr(incoming(), 'email', 200)
+          && isOptStr(incoming(), 'phone', 40);
+        allow list, delete: if false;
+      }
+    }
+
+    // Restaurants root
+    match /restaurants/{restaurantId} {
+      allow get: if isSignedIn() && isValidId(restaurantId) && (
+        existing().ownerId == request.auth.uid || isMember(restaurantId)
+      );
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(restaurantId)
+        && incoming().id == restaurantId
+        && incoming().ownerId == request.auth.uid
+        && isStr(incoming().name, 150)
+        && incoming().onboardingCompleted is bool
+        && incoming().gstRate is number && incoming().gstRate >= 0 && incoming().gstRate <= 50
+        && incoming().serviceChargeRate is number && incoming().serviceChargeRate >= 0 && incoming().serviceChargeRate <= 30;
+      allow update: if isVerified() && isValidId(restaurantId)
+        && hasRole(restaurantId, ['owner', 'manager'])
+        && incoming().ownerId == existing().ownerId
+        && incoming().id == existing().id
+        && isStr(incoming().name, 150)
+        && incoming().gstRate is number && incoming().gstRate >= 0 && incoming().gstRate <= 50
+        && incoming().serviceChargeRate is number && incoming().serviceChargeRate >= 0 && incoming().serviceChargeRate <= 30;
+      allow delete: if false;
+
+      // Employees / Members
+      match /members/{memberId} {
+        allow get: if isSignedIn() && isValidId(memberId) && (
+          memberId == request.auth.uid || isMember(restaurantId)
+        );
+        allow list: if isMember(restaurantId);
+        allow create: if isVerified() && isValidId(memberId)
+          && incoming().restaurantId == restaurantId
+          && isStr(incoming().fullName, 120)
+          && isValidRole(incoming().role)
+          && incoming().isActive is bool
+          && (
+            (isRestaurantOwner(restaurantId) && memberId == request.auth.uid && incoming().role == 'owner')
+            || hasRole(restaurantId, ['owner', 'manager'])
+          );
+        allow update: if isVerified() && isValidId(memberId)
+          && hasRole(restaurantId, ['owner', 'manager'])
+          && incoming().restaurantId == existing().restaurantId
+          && isStr(incoming().fullName, 120)
+          && isValidRole(incoming().role)
+          && incoming().isActive is bool
+          && (existing().role != 'owner' || isRestaurantOwner(restaurantId));
+        allow delete: if isVerified() && isValidId(memberId) && isRestaurantOwner(restaurantId)
+          && memberId != request.auth.uid;
+      }
+
+      // Dining Tables
+      match /tables/{tableId} {
+        allow get: if isMember(restaurantId) && isValidId(tableId);
+        allow list: if isMember(restaurantId);
+        allow create: if isVerified() && isValidId(tableId)
+          && hasRole(restaurantId, ['owner', 'manager'])
+          && incoming().restaurantId == restaurantId
+          && isStr(incoming().tableNumber, 32)
+          && incoming().capacity is number && incoming().capacity > 0 && incoming().capacity <= 100
+          && incoming().status in ['empty', 'occupied', 'reserved', 'cleaning'];
+        allow update: if isVerified() && isValidId(tableId)
+          && incoming().restaurantId == existing().restaurantId
+          && incoming().status in ['empty', 'occupied', 'reserved', 'cleaning']
+          && (
+            hasRole(restaurantId, ['owner', 'manager'])
+            || (hasRole(restaurantId, ['waiter', 'cashier'])
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'activeSessionId', 'updatedAt']))
+          );
+        allow delete: if isVerified() && isValidId(tableId) && hasRole(restaurantId, ['owner', 'manager']);
+      }
+
+      // Menu Categories
+      match /menuCategories/{categoryId} {
+        allow get, list: if isMember(restaurantId);
+        allow create, update: if isVerified() && isValidId(categoryId)
+          && hasRole(restaurantId, ['owner', 'manager'])
+          && incoming().restaurantId == restaurantId
+          && isStr(incoming().name, 100);
+        allow delete: if isVerified() && isValidId(categoryId) && hasRole(restaurantId, ['owner', 'manager']);
+      }
+
+      // Menu Items
+      match /menuItems/{itemId} {
+        allow get, list: if isMember(restaurantId);
+        allow create, update: if isVerified() && isValidId(itemId)
+          && hasRole(restaurantId, ['owner', 'manager'])
+          && incoming().restaurantId == restaurantId
+          && isStr(incoming().name, 150)
+          && isStr(incoming().categoryName, 100)
+          && incoming().price is number && incoming().price >= 0
+          && incoming().dietary in ['veg', 'non_veg', 'egg', 'vegan', 'unknown']
+          && incoming().isAvailable is bool;
+        allow delete: if isVerified() && isValidId(itemId) && hasRole(restaurantId, ['owner', 'manager']);
+      }
+
+      // Table Sessions
+      match /tableSessions/{sessionId} {
+        allow get, list: if isMember(restaurantId);
+        allow create: if isVerified() && isValidId(sessionId)
+          && hasRole(restaurantId, ['owner', 'manager', 'waiter'])
+          && incoming().restaurantId == restaurantId
+          && isValidId(incoming().tableId)
+          && isStr(incoming().customerName, 120)
+          && isStr(incoming().customerPhone, 32)
+          && incoming().status == 'active'
+          && incoming().openedBy == request.auth.uid;
+        allow update: if isVerified() && isValidId(sessionId)
+          && incoming().restaurantId == existing().restaurantId
+          && incoming().tableId == existing().tableId
+          && incoming().status in ['active', 'ordering_closed', 'closed']
+          && existing().status != 'closed'
+          && hasRole(restaurantId, ['owner', 'manager', 'waiter', 'cashier']);
+        allow delete: if false;
+      }
+
+      // Orders
+      match /orders/{orderId} {
+        allow get, list: if isMember(restaurantId);
+        allow create: if isVerified() && isValidId(orderId)
+          && hasRole(restaurantId, ['owner', 'manager', 'waiter'])
+          && incoming().restaurantId == restaurantId
+          && isValidId(incoming().sessionId)
+          && isValidId(incoming().tableId)
+          && isStr(incoming().orderNumber, 40)
+          && incoming().status == 'new'
+          && incoming().subtotal is number && incoming().subtotal >= 0
+          && incoming().items is list && incoming().items.size() > 0 && incoming().items.size() <= 100
+          && incoming().createdBy == request.auth.uid;
+        allow update: if isVerified() && isValidId(orderId)
+          && incoming().restaurantId == existing().restaurantId
+          && incoming().sessionId == existing().sessionId
+          && incoming().status in ['new', 'accepted', 'preparing', 'ready', 'served', 'completed', 'cancelled']
+          && (
+            hasRole(restaurantId, ['owner', 'manager'])
+            || (hasRole(restaurantId, ['kitchen'])
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'items', 'updatedAt'])
+                && incoming().status in ['accepted', 'preparing', 'ready'])
+            || (hasRole(restaurantId, ['waiter'])
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])
+                && incoming().status in ['served', 'cancelled'])
+            || (hasRole(restaurantId, ['cashier'])
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                && incoming().status in ['completed'])
+          );
+        allow delete: if false;
+      }
+
+      // Invoices
+      match /invoices/{invoiceId} {
+        allow get, list: if isMember(restaurantId);
+        allow create: if isVerified() && isValidId(invoiceId)
+          && hasRole(restaurantId, ['owner', 'manager', 'cashier'])
+          && incoming().restaurantId == restaurantId
+          && isStr(incoming().invoiceNumber, 40)
+          && incoming().totalAmount is number && incoming().totalAmount >= 0
+          && incoming().paymentStatus in ['pending', 'partial', 'paid', 'refunded']
+          && incoming().whatsappStatus in ['not_sent', 'sent', 'failed']
+          && incoming().createdBy == request.auth.uid;
+        allow update: if isVerified() && isValidId(invoiceId)
+          && hasRole(restaurantId, ['owner', 'manager', 'cashier'])
+          && incoming().restaurantId == existing().restaurantId
+          && incoming().paymentStatus in ['pending', 'partial', 'paid', 'refunded']
+          && incoming().whatsappStatus in ['not_sent', 'sent', 'failed'];
+        allow delete: if false;
+      }
+
+      // Payments (append-only ledger)
+      match /payments/{paymentId} {
+        allow get, list: if hasRole(restaurantId, ['owner', 'manager', 'cashier']);
+        allow create: if isVerified() && isValidId(paymentId)
+          && hasRole(restaurantId, ['owner', 'manager', 'cashier'])
+          && incoming().restaurantId == restaurantId
+          && isValidId(incoming().invoiceId)
+          && incoming().amount is number && incoming().amount > 0
+          && incoming().method in ['cash', 'upi', 'card', 'other']
+          && incoming().recordedBy == request.auth.uid;
+        allow update, delete: if false;
+      }
+
+      // Attendance
+      match /attendance/{recordId} {
+        allow get, list: if isMember(restaurantId);
+        allow create: if isVerified() && isValidId(recordId)
+          && isMember(restaurantId)
+          && incoming().restaurantId == restaurantId
+          && isStr(incoming().employeeName, 120)
+          && incoming().status in ['present', 'late', 'checked_out', 'leave']
+          && (incoming().employeeUid == request.auth.uid || hasRole(restaurantId, ['owner', 'manager']));
+        allow update: if isVerified() && isValidId(recordId)
+          && incoming().restaurantId == existing().restaurantId
+          && incoming().status in ['present', 'late', 'checked_out', 'leave']
+          && (existing().employeeUid == request.auth.uid || hasRole(restaurantId, ['owner', 'manager']));
+        allow delete: if false;
+      }
+
+      // Reservations
+      match /reservations/{reservationId} {
+        allow get, list: if isMember(restaurantId);
+        allow create, update: if isVerified() && isValidId(reservationId)
+          && hasRole(restaurantId, ['owner', 'manager', 'waiter', 'cashier'])
+          && incoming().restaurantId == restaurantId
+          && isStr(incoming().customerName, 120)
+          && incoming().status in ['pending', 'confirmed', 'seated', 'completed', 'cancelled', 'no_show'];
+        allow delete: if isVerified() && isValidId(reservationId) && hasRole(restaurantId, ['owner', 'manager']);
+      }
+
+      // Inventory
+      match /inventory/{ingredientId} {
+        allow get, list: if isMember(restaurantId);
+        allow create, update: if isVerified() && isValidId(ingredientId)
+          && hasRole(restaurantId, ['owner', 'manager', 'kitchen'])
+          && incoming().restaurantId == restaurantId
+          && isStr(incoming().name, 120)
+          && incoming().quantity is number;
+        allow delete: if isVerified() && isValidId(ingredientId) && hasRole(restaurantId, ['owner', 'manager']);
+      }
+
+      // Stock Movements (append-only)
+      match /stockMovements/{movementId} {
+        allow get, list: if isMember(restaurantId);
+        allow create: if isVerified() && isValidId(movementId)
+          && hasRole(restaurantId, ['owner', 'manager', 'kitchen'])
+          && incoming().restaurantId == restaurantId
+          && incoming().actorUid == request.auth.uid;
+        allow update, delete: if false;
+      }
+
+      // Expenses
+      match /expenses/{expenseId} {
+        allow get, list: if hasRole(restaurantId, ['owner', 'manager', 'cashier']);
+        allow create, update: if isVerified() && isValidId(expenseId)
+          && hasRole(restaurantId, ['owner', 'manager'])
+          && incoming().restaurantId == restaurantId
+          && incoming().amount is number && incoming().amount >= 0;
+        allow delete: if isVerified() && isValidId(expenseId) && hasRole(restaurantId, ['owner', 'manager']);
+      }
+
+      // Audit Logs (append-only)
+      match /auditLogs/{logId} {
+        allow get, list: if hasRole(restaurantId, ['owner', 'manager']);
+        allow create: if isVerified() && isValidId(logId)
+          && isMember(restaurantId)
+          && incoming().restaurantId == restaurantId
+          && incoming().actorUid == request.auth.uid
+          && isStr(incoming().summary, 400);
+        allow update, delete: if false;
+      }
+    }
+  }
+}
